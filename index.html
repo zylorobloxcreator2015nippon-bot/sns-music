@@ -367,6 +367,10 @@ body.docked #main { padding-bottom: calc(var(--dock-h, 0px) + 16px); }
 .chart-c .tc small { font-size: 15px; font-weight: 800; letter-spacing: .04em; color: #fff; }
 .chart-c .tc b { font-size: 54px; font-weight: 800; }
 
+.pl-info .tap { width: min(100%, 480px); margin: 0; padding: 12px 16px; border-radius: 16px; background: var(--brand); color: #fff; font-weight: 800; text-align: center; display: grid; gap: 2px; animation: tapPulse 1.6s ease-in-out infinite; }
+.pl-info .tap small { font-weight: 600; font-size: 12px; opacity: .9; }
+@keyframes tapPulse { 50% { transform: scale(1.02); } }
+
 </style>
 </head>
 <body data-tab="home">
@@ -937,7 +941,7 @@ SM.CHARTS = [
   }
 
   /* ---------- the stage: one embedded player at a time ---------- */
-  const E = (SM.E = { info, isList: false, errs: 0, kind: null, sid: null, playing: false, yt: null, sc: null, el: null, onEnd: null, onState: null, error: null });
+  const E = (SM.E = { info, needTap: false, started: false, isList: false, errs: 0, kind: null, sid: null, playing: false, yt: null, sc: null, el: null, onEnd: null, onState: null, error: null });
   const loaded = {};
   function script(src, ready) {
     if (loaded[src]) return loaded[src];
@@ -963,7 +967,7 @@ SM.CHARTS = [
 
   E.clear = () => {
     try { if (E.yt && E.yt.destroy) E.yt.destroy(); } catch (e) { /* ignore */ }
-    E.yt = null; E.sc = null; E.isList = false; E.kind = null; E.sid = null; E.playing = false; E.error = null;
+    E.yt = null; E.sc = null; E.isList = false; E.started = false; E.needTap = false; E.kind = null; E.sid = null; E.playing = false; E.error = null;
     if (E.el) { E.el.innerHTML = ''; E.el.className = 'stage'; }
   };
 
@@ -1016,8 +1020,8 @@ SM.CHARTS = [
       const opts = {
         width: '100%', height: '100%', playerVars: vars,
         events: {
-          onReady: (ev) => { try { ev.target.playVideo(); } catch (e) { /* the viewer taps play */ } },
-          onStateChange: (ev) => { const st = ev.data; if (st === 1) { E.errs = 0; set(true); } else if (st === 2) set(false); else if (st === 0) { if (E.isList && E.listLeft() > 0) return; ended(); } },
+          onReady: (ev) => { try { ev.target.playVideo(); } catch (e) { /* the viewer taps play */ } const me = ev.target; setTimeout(() => { if (E.yt === me && !E.started) { E.needTap = true; if (E.onState) E.onState(); } }, 2500); },
+          onStateChange: (ev) => { const st = ev.data; if (st === 1) { E.errs = 0; E.started = true; E.needTap = false; set(true); } else if (st === 2) set(false); else if (st === 0) { if (E.isList && E.listLeft() > 0) return; ended(); } },
           onError: (ev) => (E.isList && E.errs++ < 8 ? E.listNext() : fail(ev.data === 101 || ev.data === 150 ? 'この動画は、持ち主の設定でほかのサイトでは再生できません。' : ev.data === 100 ? 'この動画は見つかりませんでした（削除・非公開かもしれません）。' : 'この動画は再生できませんでした。')),
         },
       };
@@ -1507,7 +1511,7 @@ SM.CHARTS = [
     if (!s) return;
     if (s.kind === 'link') {
       if (!ONSITE) return;
-      if (SM.E.sid === s.id && SM.E.kind) { if (SM.E.canToggle()) SM.E.toggle(); else openPlayer(); }
+      if (SM.E.sid === s.id && SM.E.kind) { if (SM.E.needTap) { toast('動画の中の ▶ を押してください'); if ($('#player').hidden) openPlayer(); } else if (SM.E.canToggle()) SM.E.toggle(); else openPlayer(); }
       else P.start(s);
       return;
     }
@@ -1529,6 +1533,7 @@ SM.CHARTS = [
     };
     SM.E.onState = () => {
       updPlayState();
+      if (SM.E.needTap !== P.lastTap) { P.lastTap = SM.E.needTap; if (!$('#player').hidden) renderPlayer(); }
       if (!SM.E.error) return;
       if (!$('#player').hidden) renderPlayer();
       if (P.auto && pref.cont) { clearTimeout(P.skipT); P.skipT = setTimeout(() => { if (SM.E.error) P.go(1, true); }, 5000); }
@@ -1633,7 +1638,7 @@ SM.CHARTS = [
     const artEl = $('#pl-art');
     artEl.hidden = onStage;
     if (!onStage) { artEl.innerHTML = coverSVG(s.title, s.artist, true) + thImg(s); if (isFile) artEl.dataset.art = s.id; else delete artEl.dataset.art; }
-    $('#dock-bar').innerHTML = `<b>${esc(s.title)}</b><button class="ib" data-act="undock" aria-label="大きく表示">${icon('expand')}</button><button class="ib" data-act="stopembed" aria-label="止めて閉じる">${icon('close')}</button>`;
+    $('#dock-bar').innerHTML = `<b>${SM.E.needTap && SM.E.sid === s.id ? '▶ 動画を押して再生' : esc(s.title)}</b><button class="ib" data-act="undock" aria-label="大きく表示">${icon('expand')}</button><button class="ib" data-act="stopembed" aria-label="止めて閉じる">${icon('close')}</button>`;
     const menuBtn = lib ? `<button class="ib" data-more="${esc(s.id)}" aria-label="メニュー">${icon('more')}</button>` : s.trend != null ? `<button class="ib" data-trend="${s.trend}" aria-label="メニュー">${icon('more')}</button>` : '<span class="ib"></span>';
     $('#pl-top').innerHTML = `<button class="ib" data-act="closeplayer" aria-label="閉じる">${icon('down')}</button><b>${isFile ? 'この端末の曲を再生中' : onStage ? `${esc(p.name)}のプレーヤー` : `${esc(p.name)}の曲`}</b>${menuBtn}`;
     const heart = lib ? `<button class="ib heart${s.fav ? ' on' : ''}" data-fav="${esc(s.id)}" aria-label="お気に入り">${icon(s.fav ? 'heartf' : 'heart')}</button>` : `<button class="ib" data-addtmp="${esc(s.id)}" aria-label="ライブラリに追加">${icon('plus')}</button>`;
@@ -1650,7 +1655,7 @@ SM.CHARTS = [
         <div class="subctl">${sleep}<button class="btn" data-act="rate">${icon('speed')}${pref.rate}倍速</button></div>
         <p class="hint">画面を切り替えたり、ロック画面からも操作できます。</p>`;
     } else if (onStage) {
-      body = `${head}${SM.E.error ? `<p class="warn">${esc(SM.E.error)}${P.auto && pref.cont ? ' 少しすると次の曲へ進みます。' : ''}</p>` : ''}
+      body = `${SM.E.needTap ? '<p class="tap">▶ 上の動画の再生ボタンを押してください<small>iPhone・iPadでは、最初の1回だけ動画の中を押す必要があります</small></p>' : ''}${head}${SM.E.error ? `<p class="warn">${esc(SM.E.error)}${P.auto && pref.cont ? ' 少しすると次の曲へ進みます。' : ''}</p>` : ''}
         <div class="ctrl">${shuf}${prev}${SM.E.canToggle() ? `<button class="main-b" data-pp="1" aria-label="再生">${icon('play')}</button>` : ''}${next}${rep}</div>
         <div class="subctl">${sleep}<a class="btn" href="${esc(s.url)}" target="_blank" rel="noopener">${icon('open')}${esc(p.name)}で開く</a></div>
         <p class="hint">${SM.E.isList ? 'YouTube公式チャートの曲を順番に流します。「次の曲」でチャートの次の曲へ。閉じても小さい画面で流れ続けます。' : ei.auto ? '終わると自動で次の曲へ。閉じても小さい画面で流れ続けます。' : `${esc(ei.name)}のプレーヤーの再生ボタンを押してね。終わったら「次の曲」へ。`}${ei.note ? ' ' + esc(ei.note) : ''}</p>`;
